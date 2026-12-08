@@ -19,7 +19,7 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>允许控制系统事件以执行遥控器的睡眠操作。</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>连接小米遥控器以接收语音数据。</string>
+	<string>连接小米遥控器以读取电量并接收语音数据。</string>
 	<key>NSInputMonitoringUsageDescription</key>
 	<string>读取小米遥控器的返回键。</string>
 </dict>

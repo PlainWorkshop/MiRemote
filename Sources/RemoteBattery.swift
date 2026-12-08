@@ -1,38 +1,72 @@
 import Foundation
+import CoreBluetooth
 
-/// Reads only the operating system's cached Bluetooth device summary.
-final class RemoteBattery {
- private(set) var percent:Int?
- private(set) var connected=false
- private(set) var checkedAt:Date?
- private var running=false
- var onUpdate:(()->Void)?
+final class RemoteBattery: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+ private(set) var percent: Int?
+ private(set) var connected = false
+ private(set) var checkedAt: Date?
+ var onUpdate: (() -> Void)?
+ private let remoteService = CBUUID(string: ATVVProtocol.serviceUUID)
+ private let batteryService = CBUUID(string: "180F")
+ private let batteryLevel = CBUUID(string: "2A19")
+ private var central: CBCentralManager?
+ private var remote: CBPeripheral?
+ private var timeout: Timer?
+ private var running = false
+
  func refresh() {
-  guard !running else {return};running=true
-  DispatchQueue.global(qos:.utility).async { [weak self] in
-   let result=Self.read()
-   DispatchQueue.main.async { [weak self] in
-    guard let self else{return};self.running=false
-    switch result {
-    case .success(let state):self.connected=state.connected;self.percent=state.percent;self.checkedAt=Date()
-    case .failure:self.connected=false;self.percent=nil;self.checkedAt=nil
-    }
-    self.onUpdate?()
-   }
-  }
+  guard !running else { return }
+  running = true
+  timeout = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in self?.finish(nil, connected: false) }
+  if let central { centralManagerDidUpdateState(central) }
+  else { central = CBCentralManager(delegate: self, queue: .main) }
  }
- private static func read()->Result<(connected:Bool,percent:Int?),Error> {
-  do {
-   let task=Process();task.executableURL=URL(fileURLWithPath:"/usr/sbin/system_profiler");task.arguments=["SPBluetoothDataType","-json"]
-   let out=Pipe();task.standardOutput=out;task.standardError=FileHandle.nullDevice
-   try task.run();let bytes=out.fileHandleForReading.readDataToEndOfFile();task.waitUntilExit()
-   guard task.terminationStatus == 0, let json=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],let roots=json["SPBluetoothDataType"] as? [[String:Any]] else {throw NSError(domain:"BluetoothSummary",code:1)}
-   var matches=[[String:Any]]()
-   for root in roots {for item in root["device_connected"] as? [[String:Any]] ?? [] {for (_,value) in item {guard let device=value as? [String:Any] else {continue};if (device["device_vendorID"] as? String)?.lowercased()=="0x2717",(device["device_productID"] as? String)?.lowercased()=="0x32b8" {matches.append(device)}}}}
-   guard matches.count==1,let device=matches.first else {return .success((false,nil))}
-   let raw=device["device_batteryLevelMain"] as? String
-   let level=raw.flatMap{Int($0.trimmingCharacters(in:CharacterSet(charactersIn:"% ")))}.flatMap{(0...100).contains($0) ? $0 : nil}
-   return .success((true,level))
-  } catch {return .failure(error)}
+ func centralManagerDidUpdateState(_ central: CBCentralManager) {
+  guard running else { return }
+  guard central.state == .poweredOn else {
+   if central.state != .unknown && central.state != .resetting { finish(nil, connected: false) }
+   return
+  }
+  let matches = central.retrieveConnectedPeripherals(withServices: [remoteService])
+   .filter { ($0.name ?? "").contains("小米蓝牙语音遥控器") }
+  guard matches.count == 1, let device = matches.first else { finish(nil, connected: false); return }
+  remote = device; device.delegate = self
+  central.connect(device)
+ }
+ func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+  guard running, remote === peripheral else { return }
+  peripheral.discoverServices([batteryService])
+ }
+ func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+  if remote === peripheral { finish(nil, connected: false) }
+ }
+ func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+  if remote === peripheral { finish(nil, connected: false) }
+ }
+ func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+  guard running, remote === peripheral else { return }
+  guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == batteryService }) else { finish(nil, connected: true); return }
+  peripheral.discoverCharacteristics([batteryLevel], for: service)
+ }
+ func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+  guard running, remote === peripheral else { return }
+  guard error == nil, let level = service.characteristics?.first(where: { $0.uuid == batteryLevel }) else { finish(nil, connected: true); return }
+  peripheral.readValue(for: level)
+ }
+ func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+  guard running, remote === peripheral, characteristic.uuid == batteryLevel else { return }
+  finish(error == nil ? Self.decodeLevel(characteristic.value) : nil, connected: true)
+ }
+ static func decodeLevel(_ data: Data?) -> Int? {
+  guard let data, data.count == 1, let value = data.first, value <= 100 else { return nil }
+  return Int(value)
+ }
+ private func finish(_ value: Int?, connected: Bool) {
+  guard running else { return }
+  running = false; timeout?.invalidate(); timeout = nil
+  let device = remote; remote = nil
+  if let device { central?.cancelPeripheralConnection(device) }
+  self.connected = connected; percent = value; checkedAt = Date()
+  onUpdate?()
  }
 }

@@ -74,7 +74,7 @@ final class RemoteModel:ObservableObject {
   postEventGranted=CGPreflightPostEventAccess()
   if mappingEnabled && ((previous && !accessibilityGranted) || (previousInput == 0 && inputAccess != 0) || !postEventGranted) {
    releaseAll();do {try filter.remove()} catch {message="权限变化，恢复原始按键失败：\(error.localizedDescription)"}
-   mappingEnabled=false;UserDefaults.standard.set(false,forKey:"mappingEnabled")
+   mappingEnabled=false
   }
   if previousInput != inputAccess, manager != nil {
    releaseAll()
@@ -104,7 +104,7 @@ final class RemoteModel:ObservableObject {
   IOHIDManagerSetDeviceMatching(manager,[kIOHIDVendorIDKey:0x2717,kIOHIDProductIDKey:0x32b8] as CFDictionary)
   let ctx=Unmanaged.passUnretained(self).toOpaque()
   IOHIDManagerRegisterDeviceMatchingCallback(manager,{ctx,result,_,_ in guard let ctx,result==0 else{return};let m=Unmanaged<RemoteModel>.fromOpaque(ctx).takeUnretainedValue();m.connected=true
-   if m.mappingEnabled {do {guard m.accessibilityGranted && m.inputAccess == 0 && m.postEventGranted else {throw DeviceFilter.FilterError.command("缺少输入监控或辅助功能权限")};try m.filter.install(manager:m.manager,codes:m.codes);m.message="映射已启用 · 原始按键已拦截"} catch {m.mappingEnabled=false;UserDefaults.standard.set(false,forKey:"mappingEnabled");m.message="拦截失败：\(error.localizedDescription)"}}
+   if m.mappingEnabled {do {guard m.accessibilityGranted && m.inputAccess == 0 && m.postEventGranted else {throw DeviceFilter.FilterError.command("缺少输入监控或辅助功能权限")};try m.filter.install(manager:m.manager,codes:m.codes);m.message="映射已启用 · 原始按键已拦截"} catch {m.mappingEnabled=false;m.message="拦截失败：\(error.localizedDescription)"}}
    else {m.message="遥控器已连接，可以识别按键"}},ctx)
   IOHIDManagerRegisterDeviceRemovalCallback(manager,{ctx,_,_,_ in guard let ctx else{return};let m=Unmanaged<RemoteModel>.fromOpaque(ctx).takeUnretainedValue();m.releaseAll();m.filter.deviceDisconnected();m.connected=false;m.learning=nil;m.message="遥控器已断开"},ctx)
   IOHIDManagerRegisterInputValueCallback(manager,{ctx,result,_,value in guard let ctx,result==0 else{return};let e=IOHIDValueGetElement(value);let page=IOHIDElementGetUsagePage(e),usage=IOHIDElementGetUsage(e);guard usage != 0 && usage != 1 && usage != UInt32.max else{return};let m=Unmanaged<RemoteModel>.fromOpaque(ctx).takeUnretainedValue();m.event(page:page,usage:usage,down:IOHIDValueGetIntegerValue(value) != 0)},ctx)
@@ -203,6 +203,7 @@ final class RemoteModel:ObservableObject {
   }
  }
  func setEnabled(_ enabled:Bool){
+  if !enabled && !mappingEnabled {UserDefaults.standard.set(false,forKey:"mappingEnabled")}
   guard enabled != mappingEnabled else{return}
   if enabled {
    refreshPermissions();guard accessibilityGranted && inputAccess == 0 && postEventGranted else {message="请先授予所需权限";showPermissions=true;return}
@@ -218,71 +219,248 @@ final class RemoteModel:ObservableObject {
  func learn(_ id:String){if mappingEnabled {message="请先关闭映射再识别按键";return};releaseAll();learning=id;preventUntil=Date().addingTimeInterval(0.3);message="请按一下「\(buttons.first{$0.id==id}?.title ?? id)」；点击取消可退出"}
  func stop(){permissionTimer?.invalidate();permissionTimer=nil;cancelCapture();releaseAll();do {try filter.remove()} catch {print("恢复遥控器原始按键失败：\(error)")};if manager != nil {IOHIDManagerUnscheduleFromRunLoop(manager,CFRunLoopGetMain(),CFRunLoopMode.defaultMode.rawValue);IOHIDManagerClose(manager,0)}}
 }
+extension RemoteModel {
+ var needsPermission: Bool { !accessibilityGranted || inputAccess != 0 || !postEventGranted }
+}
+
 struct MainView:View {
  @ObservedObject var model:RemoteModel
  @ObservedObject var voice:RemoteVoice
- let green=Color(red:0.32,green:0.82,blue:0.57)
- var body:some View {
+ private var statusColor: Color { model.connected ? Theme.accent : Theme.warn }
+ private var meterColor: Color { voice.serviceReady ? Theme.accent : (voice.enabled ? Theme.warn : Theme.textTertiary) }
+ private var decibelText: String { voice.inputDecibels.map { String(format:"%.0f dBFS",$0) } ?? "— dBFS" }
+ var body: some View {
   VStack(alignment:.leading,spacing:0) {
-   HStack(alignment:.center) {
-    VStack(alignment:.leading,spacing:4) {
-     Text("小米遥控器 · 按键映射").font(.system(size:22,weight:.semibold))
-     HStack(spacing:6){Circle().fill(model.connected ? green : .orange).frame(width:7,height:7);Text(model.connected ? "遥控器已连接" : "等待遥控器连接").foregroundColor(.secondary)}.font(.system(size:11))
+   header
+   Rectangle().fill(Theme.stroke).frame(height:1)
+   deviceStrip
+   messageBar
+   GeometryReader { proxy in
+    ScrollView(.vertical) {
+     MappingCallouts(model:model,compact:proxy.size.width < 848)
+      .padding(.horizontal,24)
+      .padding(.top,18)
+      .padding(.bottom,24)
+      .frame(minHeight:proxy.size.height,alignment:.top)
     }
-    Spacer()
-    Toggle("启用映射",isOn:Binding(get:{model.mappingEnabled},set:{model.setEnabled($0)})).toggleStyle(.switch).controlSize(.small)
-    Button("权限状态\((!model.accessibilityGranted || model.inputAccess != 0 || !model.postEventGranted) ? " · 需处理" : "")"){model.refreshPermissions();model.showPermissions=true}.padding(.leading,12)
-   }.padding(.horizontal,24).padding(.top,19).padding(.bottom,12)
-   HStack(spacing:14) {
-    HStack(spacing:7){Circle().fill(voice.serviceReady ? green : (voice.enabled ? Color.orange : Color.gray)).frame(width:7,height:7);Text("遥控器麦克风").fontWeight(.medium);Toggle("",isOn:Binding(get:{voice.enabled},set:{voice.setEnabled($0)})).labelsHidden().toggleStyle(.switch).controlSize(.small)}
-    Text(voice.status).foregroundColor(.secondary).lineLimit(1)
-    Spacer(minLength:8)
-    HStack(alignment:.bottom,spacing:3){ForEach(0..<10,id:\.self){index in RoundedRectangle(cornerRadius:2).fill(voice.inputLevel > Double(index)/10 ? green : Color.white.opacity(0.12)).frame(width:8,height:CGFloat(6+index))}}
-     .accessibilityElement(children:.ignore).accessibilityLabel("遥控器收音音量").accessibilityValue(voice.inputDecibels.map{String(format:"%.0f dBFS",$0)} ?? "无信号")
-    Text(voice.inputDecibels.map{String(format:"%.0f dBFS",$0)} ?? "— dBFS").font(.system(size:11,design:.monospaced)).foregroundColor(.secondary)
-    Text(voice.receiving ? "收音中" : "未收音").foregroundColor(voice.receiving ? green : .secondary)
-   }.font(.system(size:11)).padding(.horizontal,14).padding(.vertical,10).background(Color.white.opacity(0.045)).cornerRadius(8).padding(.horizontal,24)
-   HStack(spacing:8) {
-    Image(systemName:"info.circle");Text(model.message).lineLimit(1)
-    Spacer();if model.learning != nil {Button("取消识别"){model.learning=nil;model.message="已取消识别"}.buttonStyle(.link)}
-   }.font(.system(size:11)).foregroundColor(.secondary).padding(.horizontal,26).padding(.top,10)
-   ScrollView([.horizontal,.vertical]) {
-    MappingCallouts(model:model,green:green).padding(.horizontal,20).padding(.vertical,12)
    }
-   HStack{Text("引线指向遥控器实体按键；选择「识别」可重新识别该键。").font(.system(size:11)).foregroundColor(.secondary);Spacer()}.padding(.horizontal,24).padding(.bottom,12)
-  }.frame(minWidth:780,minHeight:660).background(Color(red:0.10,green:0.12,blue:0.14)).preferredColorScheme(.dark)
-   .sheet(isPresented:$model.showPermissions) {PermissionView(model:model,voice:voice)}
+   footer
+  }
+  .frame(minWidth:780,minHeight:660)
+  .background(LinearGradient(colors:[Theme.canvasTop,Theme.canvasBottom],startPoint:.top,endPoint:.bottom))
+  .preferredColorScheme(.dark)
+  .sheet(isPresented:$model.showPermissions) {PermissionView(model:model,voice:voice)}
+ }
+ private var header: some View {
+  HStack(alignment:.center,spacing:14) {
+   RoundedRectangle(cornerRadius:9)
+    .fill(Theme.surfaceRaised)
+    .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(Theme.strokeStrong,lineWidth:1))
+    .overlay(Image(systemName:"appletvremote.gen4").font(.system(size:15,weight:.medium)).foregroundStyle(Theme.accent))
+    .frame(width:34,height:34)
+   VStack(alignment:.leading,spacing:5) {
+    Text("按键映射").font(.system(size:22,weight:.semibold)).foregroundStyle(Theme.textPrimary)
+    HStack(spacing:6) {
+     StatusDot(color:statusColor)
+     Text(model.connected ? "已连接" : "等待连接").font(.system(size:12)).foregroundStyle(Theme.textSecondary)
+     Text("·").font(.system(size:12)).foregroundStyle(Theme.textTertiary)
+     Text("小米蓝牙语音遥控器").font(.system(size:12)).foregroundStyle(Theme.textTertiary)
+    }
+   }
+   Spacer(minLength:12)
+   HStack(spacing:12) {
+    HStack(spacing:7) {
+     Text("启用映射").font(.system(size:12.5)).foregroundStyle(Theme.textSecondary)
+     Toggle("启用映射",isOn:Binding(get:{model.mappingEnabled},set:{model.setEnabled($0)}))
+      .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Theme.accent)
+    }
+    Button {
+     model.refreshPermissions();model.showPermissions=true
+    } label: {
+     HStack(spacing:6) {
+      if model.needsPermission {StatusDot(color:Theme.warn,size:6)}
+      Text(model.needsPermission ? "权限与设备 · 需处理" : "权限与设备")
+     }
+    }
+    .buttonStyle(QuietButtonStyle(tint:Theme.warn,attention:model.needsPermission))
+    .animation(.easeInOut(duration:0.2),value:model.needsPermission)
+   }
+  }
+  .padding(.horizontal,24).padding(.top,20).padding(.bottom,15)
+ }
+ private var deviceStrip: some View {
+  HStack(spacing:14) {
+   HStack(spacing:8) {
+    Image(systemName:"waveform").font(.system(size:13,weight:.medium)).foregroundStyle(meterColor).frame(width:16)
+    Text("遥控器麦克风").font(.system(size:13,weight:.medium)).foregroundStyle(Theme.textPrimary)
+    Toggle("遥控器麦克风",isOn:Binding(get:{voice.enabled},set:{voice.setEnabled($0)}))
+     .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Theme.accent)
+   }
+   Rectangle().fill(Theme.stroke).frame(width:1,height:18)
+   Text(voice.status).font(.system(size:12)).foregroundStyle(Theme.textSecondary)
+    .lineLimit(1).truncationMode(.tail)
+   Spacer(minLength:12)
+   HStack(spacing:9) {
+    LevelMeter(level:voice.inputLevel).frame(width:92,height:18)
+    Text(decibelText).font(.system(size:11.5,design:.monospaced)).monospacedDigit()
+     .foregroundStyle(Theme.textSecondary).frame(width:62,alignment:.trailing)
+    StatusPill(text:voice.receiving ? "收音中" : "未收音",tone:voice.receiving ? .accent : .muted)
+   }
+   .fixedSize(horizontal:true,vertical:false)
+   .layoutPriority(1)
+   .accessibilityElement(children:.ignore)
+   .accessibilityLabel("遥控器收音音量")
+   .accessibilityValue(voice.inputDecibels.map{String(format:"%.0f dBFS",$0)} ?? "无信号")
+  }
+  .padding(.horizontal,14).padding(.vertical,11)
+  .background(RoundedRectangle(cornerRadius:Theme.radiusCard).fill(Theme.surface))
+  .overlay(RoundedRectangle(cornerRadius:Theme.radiusCard).strokeBorder(Theme.stroke))
+  .padding(.horizontal,24).padding(.top,14)
+ }
+ private var messageBar: some View {
+  let warning = ["失败","无法","缺少","请先"].contains { model.message.contains($0) }
+  return HStack(spacing:8) {
+   Image(systemName:model.learning != nil ? "dot.radiowaves.left.and.right" : "info.circle")
+    .font(.system(size:12)).foregroundStyle(model.learning != nil ? Theme.accent : Theme.textTertiary)
+   Text(model.message).font(.system(size:12)).foregroundStyle(warning ? Theme.warn : Theme.textSecondary).lineLimit(1)
+   Spacer(minLength:8)
+   if model.learning != nil {
+    Button {model.learning=nil;model.message="已取消识别"} label: {
+     Text("取消识别").font(.system(size:12,weight:.medium)).underline()
+    }
+    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
+   }
+  }
+  .padding(.horizontal,24).padding(.top,10)
+  .animation(.easeInOut(duration:0.2),value:model.learning)
+ }
+ private var footer: some View {
+  HStack {
+   Text("选择「识别」可重新绑定遥控器上的实体按键。")
+    .font(.system(size:12)).foregroundStyle(Theme.textSecondary)
+   Spacer()
+  }
+  .padding(.horizontal,24).padding(.top,8).padding(.bottom,14)
  }
 }
+
+private struct PermissionRow: View {
+ let title: String
+ let detail: String
+ let state: String
+ let ok: Bool
+ var button: String? = nil
+ var action: (() -> Void)? = nil
+ var body: some View {
+  HStack(alignment:.center,spacing:11) {
+   StatusDot(color:ok ? Theme.accent : Theme.warn,size:7)
+   VStack(alignment:.leading,spacing:2) {
+    Text(title).font(.system(size:13,weight:.semibold)).foregroundStyle(Theme.textPrimary)
+    Text(detail).font(.system(size:12)).foregroundStyle(Theme.textSecondary)
+     .lineLimit(2).fixedSize(horizontal:false,vertical:true)
+   }
+   Spacer(minLength:12)
+   Text(state).font(.system(size:12,weight:.medium)).foregroundStyle(ok ? Theme.accent : Theme.warn)
+    .frame(minWidth:56,alignment:.trailing)
+   if let button,let action {
+    Button(button,action:action).buttonStyle(QuietButtonStyle()).frame(width:88)
+   }
+  }
+  .padding(.horizontal,13).padding(.vertical,10)
+ }
+}
+
 struct PermissionView:View {
  @ObservedObject var model:RemoteModel
  @ObservedObject var voice:RemoteVoice
  @State private var audioDriver:AudioDriverStatus?
  @Environment(\.dismiss) var dismiss
  var body:some View {
-  VStack(alignment:.leading,spacing:16) {
-   HStack {VStack(alignment:.leading,spacing:5){Text("权限状态").font(.system(size:22,weight:.bold));Text("授权后返回此窗口，状态会自动刷新。") .foregroundColor(.secondary).font(.system(size:12))};Spacer();Button("完成"){dismiss()}.keyboardShortcut(.cancelAction)}
-   Divider()
-   row("输入监控", "读取这只遥控器的物理按键。", model.inputAccess == 0 ? "已授权" : model.inputAccess == 1 ? "未授权" : "尚未确认", model.inputAccess == 0, model.inputAccess == 0 ? "设置" : "去授权",model.requestInputMonitoring)
-   row("辅助功能", "将遥控器按键映射为键盘操作。",model.accessibilityGranted ? "已授权":"未授权",model.accessibilityGranted,model.accessibilityGranted ? "设置" : "去授权",model.requestAccessibility)
-   row("发送按键事件", "向其他应用发送模拟按键；可能与辅助功能共用系统设置。",model.postEventGranted ? "已授权":"未授权",model.postEventGranted,model.postEventGranted ? "设置" : "去授权",model.requestPostEvents)
-   row("自动化：系统事件", "仅在使用「睡眠」动作时需要。授权检查不会让电脑睡眠。",model.automationStatus,model.automationStatus == "已授权",model.automationStatus == "已授权" ? "检查":"请求授权",model.requestAutomation)
-   Divider()
-   Text("音频设备").font(.system(size:13,weight:.semibold))
-   connectionRow("虚拟音频驱动", audioDriver?.name == "vRemoteDr 2ch" ? "使用旧应用的共享驱动，已检测到输入与输出。" : "检测 MiRemote 的输入与输出设备。", audioDriver.map { "\($0.name) · 已检测" } ?? "未检测到", audioDriver != nil)
-   Divider()
-   Text("遥控器连接状态").font(.system(size:13,weight:.semibold))
-   connectionRow("HID · 按键连接", "系统检测到的遥控器按键设备。", model.connected ? "已连接" : "未连接", model.connected)
-   connectionRow("BLE · 语音连接", "遥控器的蓝牙语音连接；需开启遥控器麦克风。", voice.enabled ? (voice.bleConnected ? "已连接" : "未连接") : "未检测", voice.bleConnected)
-   Text("遥控器语音通过蓝牙接收，不使用 Mac 麦克风或摄像头。") .font(.system(size:11)).foregroundColor(.secondary)
-  }.padding(24).frame(width:620).onAppear{model.refreshPermissions();audioDriver=AudioDriverStatus.preferred()}.onReceive(Timer.publish(every:3,on:.main,in:.common).autoconnect()){_ in audioDriver=AudioDriverStatus.preferred()}
+  VStack(alignment:.leading,spacing:0) {
+   HStack(alignment:.top) {
+    VStack(alignment:.leading,spacing:5) {
+     Text("权限与设备").font(.system(size:20,weight:.semibold)).foregroundStyle(Theme.textPrimary)
+     Text("授权后返回此窗口，状态会自动刷新。").font(.system(size:12)).foregroundStyle(Theme.textSecondary)
+    }
+    Spacer()
+    Button("完成"){dismiss()}.keyboardShortcut(.cancelAction)
+   }
+   .padding(.horizontal,24).padding(.top,22).padding(.bottom,16)
+   Rectangle().fill(Theme.stroke).frame(height:1)
+   ScrollView {
+    VStack(alignment:.leading,spacing:16) {
+     group("系统权限") {
+      PermissionRow(title:"输入监控",detail:"读取这只遥控器的物理按键。",
+                    state:model.inputAccess == 0 ? "已授权" : model.inputAccess == 1 ? "未授权" : "尚未确认",
+                    ok:model.inputAccess == 0,
+                    button:model.inputAccess == 0 ? "设置" : "去授权",action:model.requestInputMonitoring)
+      divider
+      PermissionRow(title:"辅助功能",detail:"将遥控器按键映射为键盘操作。",
+                    state:model.accessibilityGranted ? "已授权" : "未授权",ok:model.accessibilityGranted,
+                    button:model.accessibilityGranted ? "设置" : "去授权",action:model.requestAccessibility)
+      divider
+      PermissionRow(title:"发送按键事件",detail:"向其他应用发送模拟按键；可能与辅助功能共用系统设置。",
+                    state:model.postEventGranted ? "已授权" : "未授权",ok:model.postEventGranted,
+                    button:model.postEventGranted ? "设置" : "去授权",action:model.requestPostEvents)
+      divider
+      PermissionRow(title:"自动化：系统事件",detail:"仅在使用「睡眠」动作时需要。授权检查不会让电脑睡眠。",
+                    state:model.automationStatus,ok:model.automationStatus == "已授权",
+                    button:model.automationStatus == "已授权" ? "检查" : "请求授权",action:model.requestAutomation)
+     }
+     group("音频设备") {
+      PermissionRow(title:"虚拟音频驱动",
+                    detail:audioDriver?.name == "vRemoteDr 2ch" ? "使用旧应用的共享驱动，已检测到输入与输出。" : "检测 MiRemote 的输入与输出设备。",
+                    state:audioDriver.map { "\($0.name) · 已检测" } ?? "未检测到",ok:audioDriver != nil)
+     }
+     group("遥控器连接") {
+      PermissionRow(title:"HID · 按键连接",detail:"系统检测到的遥控器按键设备。",
+                    state:model.connected ? "已连接" : "未连接",ok:model.connected)
+      divider
+      PermissionRow(title:"BLE · 语音连接",detail:"遥控器的蓝牙语音连接；需开启遥控器麦克风。",
+                    state:voice.enabled ? (voice.bleConnected ? "已连接" : "未连接") : "未检测",ok:voice.bleConnected)
+     }
+     HStack(spacing:7) {
+      Image(systemName:"info.circle").font(.system(size:11)).foregroundStyle(Theme.textTertiary)
+      Text("遥控器语音通过蓝牙接收，不使用 Mac 麦克风或摄像头。")
+       .font(.system(size:12)).foregroundStyle(Theme.textTertiary)
+     }
+     .padding(.leading,2)
+    }
+    .padding(.horizontal,24).padding(.vertical,16)
+   }
+  }
+  .frame(width:660)
+  .background(LinearGradient(colors:[Theme.canvasTop,Theme.canvasBottom],startPoint:.top,endPoint:.bottom))
+  .preferredColorScheme(.dark)
+  .onAppear{model.refreshPermissions();audioDriver=AudioDriverStatus.preferred()}
+  .onReceive(Timer.publish(every:3,on:.main,in:.common).autoconnect()){_ in audioDriver=AudioDriverStatus.preferred()}
  }
- func row(_ title:String,_ detail:String,_ state:String,_ granted:Bool,_ button:String,_ action:@escaping ()->Void)->some View {
-  HStack(alignment:.center,spacing:12){Circle().fill(granted ? Color.green : Color.orange).frame(width:8,height:8);VStack(alignment:.leading,spacing:3){Text(title).font(.system(size:13,weight:.semibold));Text(detail).font(.system(size:11)).foregroundColor(.secondary)};Spacer();Text(state).font(.system(size:12)).foregroundColor(granted ? .green : .orange);Button(button,action:action).frame(width:82)}.padding(10).background(Color.white.opacity(0.05)).cornerRadius(8)
+ private var divider: some View {
+  Rectangle().fill(Theme.stroke).frame(height:1).padding(.leading,13)
  }
- func connectionRow(_ title:String,_ detail:String,_ state:String,_ connected:Bool)->some View {
-  HStack(alignment:.center,spacing:12){Circle().fill(connected ? Color.green : Color.orange).frame(width:8,height:8);VStack(alignment:.leading,spacing:3){Text(title).font(.system(size:13,weight:.semibold));Text(detail).font(.system(size:11)).foregroundColor(.secondary)};Spacer();Text(state).font(.system(size:12)).foregroundColor(connected ? .green : .orange)}.padding(10).background(Color.white.opacity(0.05)).cornerRadius(8)
+ private func group<Content:View>(_ title:String,@ViewBuilder rows:()->Content)->some View {
+  VStack(alignment:.leading,spacing:8) {
+   SectionLabel(text:title)
+   VStack(spacing:0) {
+    rows()
+   }
+   .background(RoundedRectangle(cornerRadius:Theme.radiusCard).fill(Theme.surface))
+   .overlay(RoundedRectangle(cornerRadius:Theme.radiusCard).strokeBorder(Theme.stroke))
+  }
  }
+}
+func loadStatusIcon() -> NSImage? {
+ let size=NSSize(width:18,height:18)
+ let image=NSImage(size:size)
+ for name in ["StatusIcon","StatusIcon@2x"] {
+  guard let url=Bundle.main.url(forResource:name,withExtension:"png"),
+        let data=try? Data(contentsOf:url), let rep=NSBitmapImageRep(data:data) else {return nil}
+  rep.size=size
+  image.addRepresentation(rep)
+ }
+ image.isTemplate=true
+ image.accessibilityDescription="小米遥控器"
+ return image
 }
 final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
  let model=RemoteModel()
@@ -298,19 +476,20 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
  private var doubleClickHandled=false
  func applicationDidFinishLaunching(_ note:Notification) {
   NSApp.setActivationPolicy(.accessory)
-  window=NSWindow(contentRect:NSRect(x:0,y:0,width:1100,height:850),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+  window=NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:900),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
   window.isReleasedWhenClosed=false
   window.delegate=self
-  window.title="小米遥控器 · 按键映射";window.minSize=NSSize(width:780,height:660);window.contentView=NSHostingView(rootView:MainView(model:model,voice:voice));window.center()
+  window.title="小米遥控器";window.appearance=NSAppearance(named:.darkAqua);window.backgroundColor=NSColor(calibratedRed:0.075,green:0.094,blue:0.110,alpha:1);window.minSize=NSSize(width:780,height:660);window.contentView=NSHostingView(rootView:MainView(model:model,voice:voice));window.center()
   statusItem=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
   if let button=statusItem.button {
-   let image=NSImage(systemSymbolName:"appletvremote.gen4",accessibilityDescription:"小米遥控器按键映射") ?? NSImage(systemSymbolName:"rectangle.roundedtop",accessibilityDescription:"小米遥控器按键映射")
-   image?.isTemplate=true;button.image=image;button.toolTip="小米遥控器：单击打开菜单，双击打开窗口";button.target=self;button.action=#selector(statusClicked(_:));button.sendAction(on:[.leftMouseUp,.rightMouseUp])
+   let image=loadStatusIcon()
+   if image == nil {NSLog("无法加载菜单栏图标资源")}
+   button.image=image ?? NSImage(systemSymbolName:"appletvremote.gen4",accessibilityDescription:"小米遥控器");button.image?.isTemplate=true;button.toolTip="小米遥控器：单击打开菜单，双击打开窗口";button.target=self;button.action=#selector(statusClicked(_:));button.sendAction(on:[.leftMouseUp,.rightMouseUp])
   }
   battery.onUpdate={ [weak self] in self?.updateBatteryItem() }
   battery.refresh()
   batteryTimer=Timer.scheduledTimer(withTimeInterval:120,repeats:true){[weak self] _ in self?.battery.refresh()}
-  model.start();showWindow()
+  model.start();voice.restorePreference();showWindow()
  }
  @objc func statusClicked(_ sender:NSStatusBarButton) {
   showMenu(sender)
@@ -352,7 +531,30 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
  @objc func quitApp(){NSApp.terminate(nil)}
  func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows:Bool)->Bool {showWindow();return true}
  func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{false}
- func applicationWillTerminate(_ note:Notification){voice.setEnabled(false);batteryTimer?.invalidate();if let monitor=doubleClickMonitor {NSEvent.removeMonitor(monitor)};if let monitor=globalDoubleClickMonitor {NSEvent.removeMonitor(monitor)};model.stop();if statusItem != nil {NSStatusBar.system.removeStatusItem(statusItem)}}
+ func applicationWillTerminate(_ note:Notification){voice.shutdown();batteryTimer?.invalidate();if let monitor=doubleClickMonitor {NSEvent.removeMonitor(monitor)};if let monitor=globalDoubleClickMonitor {NSEvent.removeMonitor(monitor)};model.stop();if statusItem != nil {NSStatusBar.system.removeStatusItem(statusItem)}}
+}
+if CommandLine.arguments.contains("--status-icon-self-test") {
+ guard let icon = loadStatusIcon(), icon.isTemplate, icon.size == NSSize(width:18,height:18), icon.representations.count == 2 else {
+  fputs("FAIL: missing or invalid menu bar icon\n",stderr);exit(1)
+ }
+ print("PASS: menu bar template icon and resolutions");exit(0)
+}
+if CommandLine.arguments.contains("--voice-preference-self-test") {
+ let suite="MiRemote.voice.test.\(UUID().uuidString)"
+ let defaults=UserDefaults(suiteName:suite)!
+ defer { defaults.removePersistentDomain(forName:suite) }
+ let voice=RemoteVoice(defaults:defaults,driverAvailable:{false})
+ guard !defaults.bool(forKey:"voiceEnabled") else { fatalError("first launch must be off") }
+ voice.setEnabled(true)
+ guard !voice.enabled, defaults.bool(forKey:"voiceEnabled") else { fatalError("failed start must retain choice") }
+ voice.shutdown()
+ guard defaults.bool(forKey:"voiceEnabled") else { fatalError("shutdown must retain choice") }
+ let restarted=RemoteVoice(defaults:defaults,driverAvailable:{false})
+ restarted.restorePreference()
+ guard restarted.status.contains("未找到"), defaults.bool(forKey:"voiceEnabled") else { fatalError("restart must attempt saved choice") }
+ voice.setEnabled(false)
+ guard !defaults.bool(forKey:"voiceEnabled") else { fatalError("disable must persist") }
+ print("PASS: voice preference and failed start");exit(0)
 }
 if CommandLine.arguments.contains("--voice-meter-self-test") {
  guard voiceInputDecibels([]) == nil, voiceInputDecibels([0,0]) == nil,
@@ -365,8 +567,8 @@ if CommandLine.arguments.contains("--voice-meter-self-test") {
  print("PASS: voice input meter silence, reference level and full scale");exit(0)
 }
 if CommandLine.arguments.contains("--callout-self-test") {
- guard validateMappingCallouts() else { fputs("FAIL: callout layout does not cover each button and slot once\n",stderr); exit(1) }
- print("PASS: callout layout covers all twelve buttons with unique slots"); exit(0)
+ guard buttons.count == 12, Set(buttons.map(\.id)).count == 12 else { fputs("FAIL: mapping list must contain twelve unique buttons\n",stderr); exit(1) }
+ print("PASS: mapping list covers twelve unique buttons"); exit(0)
 }
 if CommandLine.arguments.contains("--modifier-self-test") {
  let m=RemoteModel();m.isTrusted={true};m.mappingEnabled=true;m.testingBypassFilter=true

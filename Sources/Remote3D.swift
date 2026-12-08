@@ -4,13 +4,13 @@ import SceneKit
 
 struct Remote3D: NSViewRepresentable {
  func makeNSView(context:Context)->SCNView {
-  let view=SCNView(); view.scene=buildScene(); view.backgroundColor=NSColor(calibratedRed:0.10,green:0.12,blue:0.14,alpha:1); view.allowsCameraControl=false; view.autoenablesDefaultLighting=false; view.antialiasingMode = .multisampling4X; view.defaultCameraController.interactionMode = .orbitTurntable; return view
+  let view=SCNView(); view.scene=buildScene(); view.backgroundColor = .clear; view.allowsCameraControl=false; view.autoenablesDefaultLighting=false; view.antialiasingMode = .multisampling4X; view.defaultCameraController.interactionMode = .orbitTurntable; return view
  }
  func updateNSView(_ view:SCNView,context:Context) {}
  private func buildScene()->SCNScene {
   let scene=SCNScene(); let root=scene.rootNode
   func material(_ color:NSColor,_ rough:CGFloat=0.7)->SCNMaterial {let m=SCNMaterial();m.diffuse.contents=color;m.lightingModel = .physicallyBased;m.roughness.contents=rough;m.metalness.contents=0.03;return m}
-  let bodyMat=material(NSColor(calibratedRed:0.18,green:0.20,blue:0.21,alpha:1));let bezel=material(NSColor(calibratedWhite:0.065,alpha:1));let buttonMat=material(NSColor(calibratedRed:0.22,green:0.24,blue:0.25,alpha:1));let symbol=material(NSColor(calibratedWhite:0.84,alpha:1));let orange=material(NSColor(calibratedRed:1,green:0.50,blue:0.20,alpha:1))
+  let bodyMat=material(NSColor(calibratedRed:0.18,green:0.195,blue:0.205,alpha:1),0.52);let bezel=material(NSColor(calibratedWhite:0.08,alpha:1),0.6);let buttonMat=material(NSColor(calibratedRed:0.255,green:0.272,blue:0.288,alpha:1),0.45);let symbol=material(NSColor(calibratedWhite:0.86,alpha:1));let orange=material(NSColor(calibratedRed:1,green:0.50,blue:0.20,alpha:1))
   let body=SCNBox(width:1.68,height:6.45,length:0.36,chamferRadius:0.22); body.materials=[bodyMat];let shell=SCNNode(geometry:body);root.addChildNode(shell)
   func disc(_ x:CGFloat,_ y:CGFloat,_ radius:CGFloat,_ depth:CGFloat,_ z:CGFloat,_ mat:SCNMaterial){let geometry=SCNCylinder(radius:radius,height:depth);geometry.radialSegmentCount=64;geometry.materials=[mat];let n=SCNNode(geometry:geometry);n.eulerAngles.x = .pi/2;n.position=SCNVector3(x,y,z);root.addChildNode(n)}
   func box(_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat,_ depth:CGFloat,_ radius:CGFloat,_ z:CGFloat,_ mat:SCNMaterial){let g=SCNBox(width:w,height:h,length:depth,chamferRadius:radius);g.materials=[mat];let n=SCNNode(geometry:g);n.position=SCNVector3(x,y,z);root.addChildNode(n)}
@@ -47,7 +47,7 @@ struct Remote3D: NSViewRepresentable {
   pill(0.39,0.99,0.037,0.194,bezel);pill(0.35,0.95,0.046,0.210,buttonMat);stroke([(-0.055,-0.38),(0.055,-0.38)],symbol);stroke([(0,-0.325),(0,-0.435)],symbol);stroke([(-0.055,-0.85),(0.055,-0.85)],symbol);text("NFC",0,-2.65,0.15,bezel)
   let cam=SCNCamera();cam.usesOrthographicProjection=true;cam.orthographicScale=3.65;let camera=SCNNode();camera.camera=cam;camera.position=SCNVector3(0,0,12);root.addChildNode(camera)
   func light(_ type:SCNLight.LightType,_ intensity:CGFloat,_ x:Float,_ y:Float,_ z:Float){let l=SCNLight();l.type=type;l.intensity=intensity;let n=SCNNode();n.light=l;n.position=SCNVector3(x,y,z);root.addChildNode(n)}
-  light(.ambient,120,0,0,0);light(.omni,320,-4,6,7);light(.omni,130,5,-2,4)
+  light(.ambient,110,0,0,0);light(.omni,340,-4,6,8);light(.omni,130,5,-2,5)
   return scene
  }
 }

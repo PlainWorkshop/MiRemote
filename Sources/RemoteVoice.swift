@@ -45,12 +45,27 @@ final class RemoteVoice: NSObject, ObservableObject, CBCentralManagerDelegate, C
  private var generation = 0
  private var lastLevelUpdate = Date.distantPast
  private var levelTimer: Timer?
+ private let defaults: UserDefaults
+ private let driverAvailable: () -> Bool
+
+ init(defaults: UserDefaults = .standard, driverAvailable: @escaping () -> Bool = { AudioDriverStatus.preferred() != nil }) {
+  self.defaults = defaults
+  self.driverAvailable = driverAvailable
+  super.init()
+ }
+
+ func restorePreference() { if defaults.bool(forKey:"voiceEnabled") { setEnabled(true) } }
+ func shutdown() { updateEnabled(false) }
 
  func setEnabled(_ value: Bool) {
+  defaults.set(value, forKey:"voiceEnabled")
+  updateEnabled(value)
+ }
+ private func updateEnabled(_ value: Bool) {
   guard value != enabled else { return }
   enabled = value
   if value {
-   guard AudioDriverStatus.preferred() != nil else {
+   guard driverAvailable() else {
     enabled = false; status = "未找到 MiRemote 或兼容的虚拟音频驱动"; return
    }
    status = "正在启动蓝牙语音服务…"

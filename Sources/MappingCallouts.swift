@@ -1,96 +1,111 @@
 import SwiftUI
 
-private struct CalloutSpec: Identifiable {
- let id: String
- let point: CGPoint
- let left: Bool
- let row: Int
-}
-
-private let callouts: [CalloutSpec] = [
- .init(id:"power",point:CGPoint(x:0,y:2.83),left:true,row:0),
- .init(id:"up",point:CGPoint(x:0,y:1.83),left:true,row:1),
- .init(id:"left",point:CGPoint(x:-0.48,y:1.36),left:true,row:2),
- .init(id:"down",point:CGPoint(x:0,y:0.89),left:true,row:3),
- .init(id:"home",point:CGPoint(x:-0.54,y:0.25),left:true,row:4),
- .init(id:"volumeUp",point:CGPoint(x:0,y:-0.38),left:true,row:5),
- .init(id:"voice",point:CGPoint(x:0,y:2.35),left:false,row:0),
- .init(id:"right",point:CGPoint(x:0.48,y:1.49),left:false,row:1),
- .init(id:"select",point:CGPoint(x:0,y:1.36),left:false,row:2),
- .init(id:"menu",point:CGPoint(x:0.54,y:0.25),left:false,row:3),
- .init(id:"back",point:CGPoint(x:0,y:0.25),left:false,row:4),
- .init(id:"volumeDown",point:CGPoint(x:0,y:-0.85),left:false,row:5)
-]
-
-func validateMappingCallouts() -> Bool {
- let ids = callouts.map(\.id)
- let buttonIDs = buttons.map(\.id)
- let rows = callouts.map { "\($0.left)-\($0.row)" }
- return ids.count == buttonIDs.count && Set(ids) == Set(buttonIDs) && Set(rows).count == callouts.count && callouts.allSatisfy { (0..<6).contains($0.row) }
-}
-
 struct MappingCallouts: View {
  @ObservedObject var model: RemoteModel
- let green: Color
- private let width: CGFloat = 1020
- private let height: CGFloat = 620
- private let modelWidth: CGFloat = 240
- private let modelHeight: CGFloat = 600
- private let cardWidth: CGFloat = 270
- private func rowY(_ row: Int) -> CGFloat { 52 + CGFloat(row) * 99 }
- private func point(_ item: CalloutSpec) -> CGPoint {
-  CGPoint(x: width/2 + item.point.x * modelHeight/7.3, y: height/2 - item.point.y * modelHeight/7.3)
- }
+ var compact: Bool = false
  var body: some View {
-  ZStack {
-   Remote3D().frame(width:modelWidth,height:modelHeight).position(x:width/2,y:height/2)
-   Path { path in
-    for item in callouts {
-     let p = point(item)
-     let exitX: CGFloat = item.left ? width/2 - modelWidth/2 : width/2 + modelWidth/2
-     let endX: CGFloat = item.left ? cardWidth + 14 : width - cardWidth - 14
-     let y = rowY(item.row)
-     path.move(to:p)
-     path.addLine(to:CGPoint(x:exitX,y:p.y))
-     path.addLine(to:CGPoint(x:(exitX+endX)/2,y:y))
-     path.addLine(to:CGPoint(x:endX,y:y))
+  let columns = Array(repeating:GridItem(.flexible(),spacing:10),count:compact ? 1 : 2)
+  return HStack(alignment:.top,spacing:22) {
+   devicePanel
+    .frame(width:220)
+   VStack(alignment:.leading,spacing:14) {
+    HStack(alignment:.firstTextBaseline) {
+     VStack(alignment:.leading,spacing:4) {
+      Text("按键设置").font(.system(size:18,weight:.semibold)).foregroundStyle(Theme.textPrimary)
+      Text("选择每个按键在 Mac 上执行的操作").font(.system(size:12)).foregroundStyle(Theme.textSecondary)
+     }
+     Spacer()
+     Text("12 个按键").font(.system(size:11,weight:.medium)).foregroundStyle(Theme.textTertiary)
     }
-   }.stroke(Color(red:0.45,green:0.62,blue:0.57).opacity(0.7),style:StrokeStyle(lineWidth:1,lineCap:.round,lineJoin:.round)).allowsHitTesting(false)
-   ForEach(callouts) { item in
-    Circle().fill(green).frame(width:6,height:6).position(point(item)).allowsHitTesting(false)
-    if let spec = buttons.first(where: {$0.id == item.id}) {
-     MappingCalloutCard(spec:spec,model:model,green:green)
-      .frame(width:cardWidth,height:84)
-      .position(x:item.left ? cardWidth/2 : width-cardWidth/2,y:rowY(item.row))
+    LazyVGrid(columns:columns,spacing:10) {
+     ForEach(buttons) { spec in
+      MappingCalloutCard(spec:spec,model:model).frame(height:86)
+     }
     }
    }
-  }.frame(width:width,height:height)
+   .frame(maxWidth:.infinity,alignment:.topLeading)
+  }
+  .frame(maxWidth:.infinity,alignment:.topLeading)
+ }
+ private var devicePanel: some View {
+  VStack(spacing:0) {
+   HStack(spacing:7) {
+    StatusDot(color:model.connected ? Theme.accent : Theme.warn,size:6)
+    Text(model.connected ? "设备已连接" : "等待连接").font(.system(size:11,weight:.medium))
+     .foregroundStyle(model.connected ? Theme.accent : Theme.warn)
+    Spacer()
+    Image(systemName:"dot.radiowaves.left.and.right").font(.system(size:11)).foregroundStyle(Theme.textTertiary)
+   }
+   .padding(.horizontal,16).padding(.top,15)
+   Remote3D().frame(width:190,height:365)
+    .opacity(model.connected ? 1 : 0.55)
+   VStack(spacing:4) {
+    Text("小米蓝牙语音遥控器").font(.system(size:12,weight:.semibold)).foregroundStyle(Theme.textPrimary)
+    Text("MI REMOTE").font(.system(size:9,weight:.medium,design:.monospaced)).tracking(1.4).foregroundStyle(Theme.textTertiary)
+   }
+   .padding(.bottom,20)
+  }
+   .frame(maxWidth:.infinity)
+  .background(RoundedRectangle(cornerRadius:16).fill(LinearGradient(colors:[Theme.surfaceRaised,Theme.surface],startPoint:.topLeading,endPoint:.bottomTrailing)))
+  .overlay(RoundedRectangle(cornerRadius:16).strokeBorder(Theme.stroke,lineWidth:1))
  }
 }
 
 private struct MappingCalloutCard: View {
  let spec: ButtonSpec
  @ObservedObject var model: RemoteModel
- let green: Color
+ private var learning: Bool { model.learning == spec.id }
+ private var canLearn: Bool { model.connected && (model.learning == nil || learning) }
  var body: some View {
-  VStack(alignment:.leading,spacing:6) {
-   HStack(spacing:7) {
-    Image(systemName:spec.icon).foregroundColor(green).frame(width:17)
-    Text(spec.title).font(.system(size:13,weight:.semibold))
-    Spacer()
-    Text(model.codes[spec.id] == nil ? "未识别" : "已识别").font(.system(size:10)).foregroundColor(model.codes[spec.id] == nil ? .secondary : green)
+  VStack(alignment:.leading,spacing:8) {
+   HStack(spacing:8) {
+    KeycapIcon(systemName:spec.icon,active:learning)
+    Text(spec.title).font(.system(size:13.5,weight:.semibold)).foregroundStyle(Theme.textPrimary)
+    Spacer(minLength:6)
+    if learning {
+     Text("按键中").font(.system(size:11,weight:.medium)).foregroundStyle(Theme.accent)
+    } else if model.codes[spec.id] == nil {
+     Text("未识别").font(.system(size:11,weight:.medium)).foregroundStyle(Theme.warn)
+    }
    }
-   HStack(spacing:5) {
+   HStack(spacing:6) {
     Picker("\(spec.title)映射",selection:Binding(get:{model.mappings[spec.id] ?? "不映射"},set:{model.setMapping(spec.id,$0)})) {
      ForEach(choices) { option in
       Text(option.id == "自定义…" && model.custom[spec.id] != nil ? "自定义 (\(model.custom[spec.id]!.label))" : option.id).tag(option.id)
      }
-    }.labelsHidden().frame(maxWidth:.infinity)
-    if model.mappings[spec.id] == "自定义…" { Button("修改"){model.capture(spec.id)}.buttonStyle(.link) }
-    Button(model.learning == spec.id ? "等待" : "识别"){model.learn(spec.id)}.disabled(!model.connected || model.learning != nil)
-   }.controlSize(.small)
-  }.padding(.horizontal,12).padding(.vertical,9).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
-   .background(RoundedRectangle(cornerRadius:9).fill(Color.white.opacity(0.045)))
-   .overlay(RoundedRectangle(cornerRadius:9).stroke(Color.white.opacity(0.075),lineWidth:1))
+    }.labelsHidden().font(.system(size:12)).frame(maxWidth:.infinity)
+    if model.mappings[spec.id] == "自定义…" {
+     Button("修改"){model.capture(spec.id)}.buttonStyle(.link).font(.system(size:11.5))
+    }
+    Button { model.learn(spec.id) } label: { Text(learning ? "按键中" : "识别") }
+     .buttonStyle(CalloutActionStyle(active:learning))
+     .disabled(!canLearn)
+     .opacity(canLearn ? 1 : 0.4)
+   }
+
+  }
+  .padding(.horizontal,12).padding(.vertical,9)
+  .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+  .background(RoundedRectangle(cornerRadius:Theme.radiusCard)
+   .fill(learning ? Theme.accent.opacity(0.08) : Theme.surface))
+  .overlay(RoundedRectangle(cornerRadius:Theme.radiusCard)
+   .strokeBorder(learning ? Theme.accent.opacity(0.45) : Theme.stroke,lineWidth:1))
+  .animation(.easeInOut(duration:0.2),value:model.learning)
+ }
+}
+
+private struct CalloutActionStyle: ButtonStyle {
+ var active: Bool = false
+ func makeBody(configuration: Configuration) -> some View {
+  configuration.label
+   .font(.system(size:11.5,weight:.medium))
+   .foregroundStyle(active ? Theme.accent : Theme.textSecondary)
+   .frame(width:52,height:24)
+   .background(RoundedRectangle(cornerRadius:6)
+    .fill(active ? Theme.accent.opacity(0.12) : Theme.surfaceRaised.opacity(0.8)))
+   .overlay(RoundedRectangle(cornerRadius:6)
+    .strokeBorder(active ? Theme.accent.opacity(0.4) : Theme.stroke,lineWidth:1))
+   .opacity(configuration.isPressed ? 0.78 : 1)
+   .animation(.easeOut(duration:0.1),value:configuration.isPressed)
  }
 }
