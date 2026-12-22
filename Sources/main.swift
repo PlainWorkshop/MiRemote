@@ -374,6 +374,8 @@ struct PermissionView:View {
  @ObservedObject var model:RemoteModel
  @ObservedObject var voice:RemoteVoice
  @State private var audioDriver:AudioDriverStatus?
+ @State private var driverInstalled=false
+ @State private var installingDriver=false
  @Environment(\.dismiss) var dismiss
  var body:some View {
   VStack(alignment:.leading,spacing:0) {
@@ -408,9 +410,9 @@ struct PermissionView:View {
                     button:model.automationStatus == "已授权" ? "检查" : "请求授权",action:model.requestAutomation)
      }
      group("音频设备") {
-      PermissionRow(title:"虚拟音频驱动",
-                    detail:audioDriver?.name == "vRemoteDr 2ch" ? "使用旧应用的共享驱动，已检测到输入与输出。" : "检测 MiRemote 的输入与输出设备。",
-                    state:audioDriver.map { "\($0.name) · 已检测" } ?? "未检测到",ok:audioDriver != nil)
+      PermissionRow(title:"虚拟音频驱动",detail:driverDetail,state:driverState,ok:audioDriver != nil,
+                    button:audioDriver != nil ? nil : (installingDriver ? "安装中…" : driverInstalled ? "重载音频" : "安装驱动"),
+                    action:audioDriver != nil ? nil : (driverInstalled ? reloadAudio : installDriver))
      }
      group("遥控器连接") {
       PermissionRow(title:"HID · 按键连接",detail:"系统检测到的遥控器按键设备。",
@@ -432,8 +434,51 @@ struct PermissionView:View {
   .frame(width:660)
   .background(LinearGradient(colors:[Theme.canvasTop,Theme.canvasBottom],startPoint:.top,endPoint:.bottom))
   .preferredColorScheme(.dark)
-  .onAppear{model.refreshPermissions();audioDriver=AudioDriverStatus.preferred()}
-  .onReceive(Timer.publish(every:3,on:.main,in:.common).autoconnect()){_ in audioDriver=AudioDriverStatus.preferred()}
+  .onAppear{model.refreshPermissions();audioDriver=AudioDriverStatus.preferred();driverInstalled=DriverInstaller.installed}
+  .onReceive(Timer.publish(every:3,on:.main,in:.common).autoconnect()){_ in audioDriver=AudioDriverStatus.preferred();driverInstalled=DriverInstaller.installed}
+ }
+ private var driverDetail:String {
+  if audioDriver?.name == "vRemoteDr 2ch" { return "使用旧应用的共享驱动，已检测到输入与输出。" }
+  if audioDriver != nil { return "检测 MiRemote 的输入与输出设备。" }
+  if driverInstalled { return "驱动已安装到 HAL 目录，系统还没加载它；重载音频服务或重启 Mac 后生效。" }
+  return "检测 MiRemote 的输入与输出设备。"
+ }
+ private var driverState:String {
+  if let audioDriver { return "\(audioDriver.name) · 已检测" }
+  return driverInstalled ? "已安装 · 待加载" : "未检测到"
+ }
+ private func installDriver() {
+  guard !installingDriver else {return}
+  guard let source=DriverInstaller.bundled else {
+   alert("应用内没有驱动文件","请先运行 scripts/build-driver.sh 生成 build/MiRemote.driver，再重新运行 scripts/build-app.sh 打包。")
+   return
+  }
+  installingDriver=true
+  DriverInstaller.install(from:source) { message in
+   installingDriver=false
+   driverInstalled=DriverInstaller.installed
+   audioDriver=AudioDriverStatus.preferred()
+   alert("虚拟音频驱动",message)
+  }
+ }
+ private func reloadAudio() {
+  guard !installingDriver else {return}
+  let panel=NSAlert()
+  panel.messageText="重载系统音频服务"
+  panel.informativeText="会让系统重新加载 HAL 目录里的驱动，期间所有音频输出中断数秒。"
+  panel.addButton(withTitle:"重载");panel.addButton(withTitle:"取消")
+  guard panel.runModal() == .alertFirstButtonReturn else {return}
+  installingDriver=true
+  DriverInstaller.reloadAudio { message in
+   installingDriver=false
+   audioDriver=AudioDriverStatus.preferred()
+   alert("虚拟音频驱动",message)
+  }
+ }
+ private func alert(_ title:String,_ message:String) {
+  let panel=NSAlert()
+  panel.messageText=title;panel.informativeText=message;panel.addButton(withTitle:"好")
+  panel.runModal()
  }
  private var divider: some View {
   Rectangle().fill(Theme.stroke).frame(height:1).padding(.leading,13)

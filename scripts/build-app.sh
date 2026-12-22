@@ -7,6 +7,7 @@ mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
 cp "$root/Resources/Info.plist" "$out/Contents/Info.plist"
 cp "$root/Resources/AppIcon.icns" "$out/Contents/Resources/AppIcon.icns"
 cp "$root/Resources/StatusIcon.png" "$root/Resources/StatusIcon@2x.png" "$out/Contents/Resources/"
+if [[ -d "$root/build/MiRemote.driver" ]]; then cp -R "$root/build/MiRemote.driver" "$out/Contents/Resources/"; fi
 swiftc "$root"/Sources/*.swift -o "$out/Contents/MacOS/MiRemoteButtons"
 codesign --force --sign - --requirements '=designated => identifier "local.codex.MiRemoteButtons"' "$out"
 codesign --verify --strict "$out"
