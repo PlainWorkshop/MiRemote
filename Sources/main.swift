@@ -3,6 +3,7 @@ import SwiftUI
 import IOKit.hid
 import ApplicationServices
 import Carbon
+import ServiceManagement
 
 struct ButtonSpec: Identifiable { let id:String; let title:String; let icon:String }
 let buttons:[ButtonSpec] = [
@@ -25,6 +26,27 @@ let choices:[MappingOption] = [
  .init(id:"复制 (⌘C)",code:8,flags:.maskCommand), .init(id:"粘贴 (⌘V)",code:9,flags:.maskCommand), .init(id:"撤销 (⌘Z)",code:6,flags:.maskCommand), .init(id:"关闭窗口 (⌘W)",code:13,flags:.maskCommand),
  .init(id:"锁屏",code:12,flags:CGEventFlags(rawValue:CGEventFlags.maskControl.rawValue | CGEventFlags.maskCommand.rawValue | 0x12)),
  .init(id:"睡眠",code:nil), .init(id:"切换应用",code:nil), .init(id:"自定义…",code:nil)]
+func mappingLabel(_ id:String)->String {
+ switch id {
+ case "方向上":return "↑"
+ case "方向下":return "↓"
+ case "方向左":return "←"
+ case "方向右":return "→"
+ case "Command ⌘":return "⌘"
+ case "Option ⌥":return "⌥"
+ case "Control ⌃":return "⌃"
+ case "Shift ⇧":return "⇧"
+ case "系统音量 +":return "音量 +"
+ case "系统音量 −":return "音量 −"
+ case "系统静音":return "静音"
+ case "关闭窗口 (⌘W)":return "关闭窗口 ⌘W"
+ case "复制 (⌘C)":return "复制 ⌘C"
+ case "粘贴 (⌘V)":return "粘贴 ⌘V"
+ case "撤销 (⌘Z)":return "撤销 ⌘Z"
+ case "Spotlight (⌘Space)":return "Spotlight ⌘Space"
+ default:return id
+ }
+}
 let defaultButtonMappings:[String:String] = [
  "power":"关闭窗口 (⌘W)", "voice":"Option ⌥",
  "up":"方向上", "down":"方向下", "left":"方向左", "right":"方向右",
@@ -52,6 +74,7 @@ final class RemoteModel:ObservableObject {
  @Published var accessibilityGranted=false; @Published var inputAccess=2; @Published var postEventGranted=false; @Published var automationStatus="待检测"; @Published var showPermissions=false
  private var permissionTimer:Timer?
  @Published var connected=false; @Published var learning:String?; @Published var message="正在查找小米遥控器…"; @Published var codes:[String:String]; @Published var mappings:[String:String]; @Published var mappingEnabled=false
+ @Published var pressedButtons:Set<String>=[]
  let filter=DeviceFilter(); var testingBypassFilter=false; var eventSink:((CGEvent)->Void)?; var isTrusted:()->Bool = {AXIsProcessTrusted()}
  var mediaSink:((Int32)->Void)?; private var mediaRepeatTimers:[String:DispatchSourceTimer]=[:]; private var keyRepeatTimers:[String:DispatchSourceTimer]=[:]
  var manager:IOHIDManager!; var sent:[String:HeldKey]=[:]; var custom:[String:Shortcut]=[:]; var captureMonitor:Any?; @Published var recordingShortcut:String?; var physical=Set<String>(); var lastSeen=""; var preventUntil=Date.distantPast
@@ -115,6 +138,7 @@ final class RemoteModel:ObservableObject {
   let key="\(page):\(usage)"
   if down {
    guard !physical.contains(key) else{return};physical.insert(key)
+   if let id=codes.first(where:{$0.value==key})?.key {pressedButtons.insert(id)}
    if let id=learning {
     guard Date() >= preventUntil else{return}
     if let existing=codes.first(where:{$0.value==key && $0.key != id}) { message="该信号已属于「\(buttons.first{$0.id==existing.key}?.title ?? existing.key)」，未覆盖"; learning=nil; return }
@@ -146,6 +170,7 @@ final class RemoteModel:ObservableObject {
    message="\(buttons.first{$0.id==id}?.title ?? id) → \(name) 按住中"
   } else {
    physical.remove(key)
+   if let id=codes.first(where:{$0.value==key})?.key {pressedButtons.remove(id)}
    stopMediaRepeat(key)
    stopKeyRepeat(key)
    if let held=sent.removeValue(forKey:key) {
@@ -187,7 +212,7 @@ final class RemoteModel:ObservableObject {
   for key in Array(keyRepeatTimers.keys) {stopKeyRepeat(key)}
   for (key,held) in sent.filter({!$0.value.isModifier}) {sent.removeValue(forKey:key);post(held.code,held.flags.union(combinedModifiers(sent)),false)}
   for key in Array(sent.keys) {guard let held=sent.removeValue(forKey:key) else {continue};if held.isModifier && !sent.values.contains(where:{$0.isModifier && $0.code == held.code}) {postModifier(held.code,combinedModifiers(sent))}}
-  physical.removeAll()
+  physical.removeAll();pressedButtons.removeAll()
  }
  func cancelCapture(){if let monitor=captureMonitor {NSEvent.removeMonitor(monitor)};captureMonitor=nil;recordingShortcut=nil}
  func capture(_ id:String){
@@ -237,10 +262,10 @@ struct MainView:View {
    messageBar
    GeometryReader { proxy in
     ScrollView(.vertical) {
-     MappingCallouts(model:model,compact:proxy.size.width < 848)
+     MappingCallouts(model:model)
       .padding(.horizontal,24)
-      .padding(.top,18)
-      .padding(.bottom,24)
+      .padding(.top,10)
+      .padding(.bottom,10)
       .frame(minHeight:proxy.size.height,alignment:.top)
     }
    }
@@ -376,6 +401,7 @@ struct PermissionView:View {
  @State private var audioDriver:AudioDriverStatus?
  @State private var driverInstalled=false
  @State private var installingDriver=false
+ @State private var launchAtLogin=false
  @Environment(\.dismiss) var dismiss
  var body:some View {
   VStack(alignment:.leading,spacing:0) {
@@ -404,15 +430,24 @@ struct PermissionView:View {
       PermissionRow(title:"发送按键事件",detail:"向其他应用发送模拟按键；可能与辅助功能共用系统设置。",
                     state:model.postEventGranted ? "已授权" : "未授权",ok:model.postEventGranted,
                     button:model.postEventGranted ? "设置" : "去授权",action:model.requestPostEvents)
-      divider
-      PermissionRow(title:"自动化：系统事件",detail:"仅在使用「睡眠」动作时需要。授权检查不会让电脑睡眠。",
-                    state:model.automationStatus,ok:model.automationStatus == "已授权",
-                    button:model.automationStatus == "已授权" ? "检查" : "请求授权",action:model.requestAutomation)
      }
      group("音频设备") {
       PermissionRow(title:"虚拟音频驱动",detail:driverDetail,state:driverState,ok:audioDriver != nil,
                     button:audioDriver != nil ? nil : (installingDriver ? "安装中…" : driverInstalled ? "重载音频" : "安装驱动"),
                     action:audioDriver != nil ? nil : (driverInstalled ? reloadAudio : installDriver))
+     }
+     group("启动") {
+      HStack(spacing:11) {
+       StatusDot(color:launchAtLogin ? Theme.accent : Theme.textTertiary,size:7)
+       VStack(alignment:.leading,spacing:2) {
+        Text("登录时自动启动").font(.system(size:13,weight:.semibold)).foregroundStyle(Theme.textPrimary)
+        Text("登录系统后自动运行并驻留菜单栏。").font(.system(size:12)).foregroundStyle(Theme.textSecondary)
+       }
+       Spacer(minLength:12)
+       Toggle("登录时自动启动",isOn:Binding(get:{launchAtLogin},set:{setLaunchAtLogin($0)}))
+        .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Theme.accent)
+      }
+      .padding(.horizontal,13).padding(.vertical,10)
      }
      group("遥控器连接") {
       PermissionRow(title:"HID · 按键连接",detail:"系统检测到的遥控器按键设备。",
@@ -434,8 +469,8 @@ struct PermissionView:View {
   .frame(width:660)
   .background(LinearGradient(colors:[Theme.canvasTop,Theme.canvasBottom],startPoint:.top,endPoint:.bottom))
   .preferredColorScheme(.dark)
-  .onAppear{model.refreshPermissions();audioDriver=AudioDriverStatus.preferred();driverInstalled=DriverInstaller.installed}
-  .onReceive(Timer.publish(every:3,on:.main,in:.common).autoconnect()){_ in audioDriver=AudioDriverStatus.preferred();driverInstalled=DriverInstaller.installed}
+  .onAppear{model.refreshPermissions();audioDriver=AudioDriverStatus.preferred();driverInstalled=DriverInstaller.installed;refreshLaunchAtLogin()}
+  .onReceive(Timer.publish(every:3,on:.main,in:.common).autoconnect()){_ in audioDriver=AudioDriverStatus.preferred();driverInstalled=DriverInstaller.installed;refreshLaunchAtLogin()}
  }
  private var driverDetail:String {
   if audioDriver?.name == "vRemoteDr 2ch" { return "使用旧应用的共享驱动，已检测到输入与输出。" }
@@ -460,6 +495,17 @@ struct PermissionView:View {
    audioDriver=AudioDriverStatus.preferred()
    alert("虚拟音频驱动",message)
   }
+ }
+ private func refreshLaunchAtLogin() {
+  launchAtLogin=SMAppService.mainApp.status == .enabled
+ }
+ private func setLaunchAtLogin(_ on:Bool) {
+  do {
+   if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+  } catch {
+   alert("登录时自动启动","设置失败：\(error.localizedDescription)")
+  }
+  refreshLaunchAtLogin()
  }
  private func reloadAudio() {
   guard !installingDriver else {return}
@@ -521,7 +567,7 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
  private var doubleClickHandled=false
  func applicationDidFinishLaunching(_ note:Notification) {
   NSApp.setActivationPolicy(.accessory)
-  window=NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:900),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+  window=NSWindow(contentRect:NSRect(x:0,y:0,width:780,height:660),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
   window.isReleasedWhenClosed=false
   window.delegate=self
   window.title="小米遥控器";window.appearance=NSAppearance(named:.darkAqua);window.backgroundColor=NSColor(calibratedRed:0.075,green:0.094,blue:0.110,alpha:1);window.minSize=NSSize(width:780,height:660);window.contentView=NSHostingView(rootView:MainView(model:model,voice:voice));window.center()
@@ -534,7 +580,11 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate {
   battery.onUpdate={ [weak self] in self?.updateBatteryItem() }
   battery.refresh()
   batteryTimer=Timer.scheduledTimer(withTimeInterval:120,repeats:true){[weak self] _ in self?.battery.refresh()}
-  model.start();voice.restorePreference();showWindow()
+  model.start();voice.restorePreference();if !Delegate.launchedAsLoginItem {showWindow()}
+ }
+ private static var launchedAsLoginItem:Bool {
+  guard let event=NSAppleEventManager.shared().currentAppleEvent else {return false}
+  return event.eventID == kAEOpenApplication && event.paramDescriptor(forKeyword:AEKeyword(0x6C676974)) != nil
  }
  @objc func statusClicked(_ sender:NSStatusBarButton) {
   showMenu(sender)

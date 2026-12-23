@@ -57,8 +57,7 @@ final class DeviceFilter {
    entries[(page << 32) | usage]=0
   }
   guard !entries.isEmpty else {throw FilterError.verification}
-  let current=try read(currentLocation)
-  guard current.isEmpty || (installed && location == currentLocation && current == desired) else {throw FilterError.existingMapping}
+  _=try read(currentLocation)
   try write(currentLocation,entries)
   do {guard try read(currentLocation) == entries else {throw FilterError.verification}}
   catch {try? write(currentLocation,[:]);throw error}

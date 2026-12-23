@@ -2,9 +2,8 @@ import SwiftUI
 
 struct MappingCallouts: View {
  @ObservedObject var model: RemoteModel
- var compact: Bool = false
  var body: some View {
-  let columns = Array(repeating:GridItem(.flexible(),spacing:10),count:compact ? 1 : 2)
+  let columns = Array(repeating:GridItem(.flexible(),spacing:10),count:2)
   return HStack(alignment:.top,spacing:22) {
    devicePanel
     .frame(width:220)
@@ -17,9 +16,9 @@ struct MappingCallouts: View {
      Spacer()
      Text("12 个按键").font(.system(size:11,weight:.medium)).foregroundStyle(Theme.textTertiary)
     }
-    LazyVGrid(columns:columns,spacing:10) {
+    LazyVGrid(columns:columns,spacing:8) {
      ForEach(buttons) { spec in
-      MappingCalloutCard(spec:spec,model:model).frame(height:86)
+      MappingCalloutCard(spec:spec,model:model).frame(height:48)
      }
     }
    }
@@ -36,14 +35,14 @@ struct MappingCallouts: View {
     Spacer()
     Image(systemName:"dot.radiowaves.left.and.right").font(.system(size:11)).foregroundStyle(Theme.textTertiary)
    }
-   .padding(.horizontal,16).padding(.top,15)
-   Remote3D().frame(width:190,height:365)
+   .padding(.horizontal,16).padding(.top,12)
+   Remote3D(pressed:model.pressedButtons).frame(width:190,height:335)
     .opacity(model.connected ? 1 : 0.55)
    VStack(spacing:4) {
     Text("小米蓝牙语音遥控器").font(.system(size:12,weight:.semibold)).foregroundStyle(Theme.textPrimary)
     Text("MI REMOTE").font(.system(size:9,weight:.medium,design:.monospaced)).tracking(1.4).foregroundStyle(Theme.textTertiary)
    }
-   .padding(.bottom,20)
+   .padding(.bottom,14)
   }
    .frame(maxWidth:.infinity)
   .background(RoundedRectangle(cornerRadius:16).fill(LinearGradient(colors:[Theme.surfaceRaised,Theme.surface],startPoint:.topLeading,endPoint:.bottomTrailing)))
@@ -57,32 +56,25 @@ private struct MappingCalloutCard: View {
  private var learning: Bool { model.learning == spec.id }
  private var canLearn: Bool { model.connected && (model.learning == nil || learning) }
  var body: some View {
-  VStack(alignment:.leading,spacing:8) {
-   HStack(spacing:8) {
-    KeycapIcon(systemName:spec.icon,active:learning)
-    Text(spec.title).font(.system(size:13.5,weight:.semibold)).foregroundStyle(Theme.textPrimary)
-    Spacer(minLength:6)
-    if learning {
-     Text("按键中").font(.system(size:11,weight:.medium)).foregroundStyle(Theme.accent)
-    } else if model.codes[spec.id] == nil {
-     Text("未识别").font(.system(size:11,weight:.medium)).foregroundStyle(Theme.warn)
-    }
+  HStack(spacing:8) {
+   KeycapIcon(systemName:spec.icon,active:learning)
+   Text(spec.title).font(.system(size:13.5,weight:.semibold)).foregroundStyle(Theme.textPrimary)
+    .lineLimit(1).frame(width:44,alignment:.leading)
+   if !learning && model.codes[spec.id] == nil {
+    StatusDot(color:Theme.warn,size:6).help("未识别")
    }
-   HStack(spacing:6) {
-    Picker("\(spec.title)映射",selection:Binding(get:{model.mappings[spec.id] ?? "不映射"},set:{model.setMapping(spec.id,$0)})) {
-     ForEach(choices) { option in
-      Text(option.id == "自定义…" && model.custom[spec.id] != nil ? "自定义 (\(model.custom[spec.id]!.label))" : option.id).tag(option.id)
-     }
-    }.labelsHidden().font(.system(size:12)).frame(maxWidth:.infinity)
-    if model.mappings[spec.id] == "自定义…" {
-     Button("修改"){model.capture(spec.id)}.buttonStyle(.link).font(.system(size:11.5))
+   Picker("\(spec.title)映射",selection:Binding(get:{model.mappings[spec.id] ?? "不映射"},set:{model.setMapping(spec.id,$0)})) {
+    ForEach(choices) { option in
+     Text(option.id == "自定义…" && model.custom[spec.id] != nil ? "自定义 \(model.custom[spec.id]!.label)" : mappingLabel(option.id)).tag(option.id)
     }
-    Button { model.learn(spec.id) } label: { Text(learning ? "按键中" : "识别") }
-     .buttonStyle(CalloutActionStyle(active:learning))
-     .disabled(!canLearn)
-     .opacity(canLearn ? 1 : 0.4)
+   }.labelsHidden().font(.system(size:12)).frame(maxWidth:.infinity).lineLimit(1)
+   if model.mappings[spec.id] == "自定义…" {
+    Button("修改"){model.capture(spec.id)}.buttonStyle(.link).font(.system(size:11.5))
    }
-
+   Button { model.learn(spec.id) } label: { Text(learning ? "按键中" : "识别") }
+    .buttonStyle(CalloutActionStyle(active:learning))
+    .disabled(!canLearn)
+    .opacity(canLearn ? 1 : 0.4)
   }
   .padding(.horizontal,12).padding(.vertical,9)
   .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
