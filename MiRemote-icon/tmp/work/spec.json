@@ -1,0 +1,101 @@
+{
+  "name": "MiRemote",
+  "source_reference": "用户简报：原创品牌字母标（不要功能符号），简洁冷色、几何、小尺寸清晰",
+  "brief": "MiRemote 品牌图标：深冷蓝对角渐变底 + 粗圆角双色 M 字母标，左白右青沿垂直中轴分色，纯填充几何、无描边，24px 以上清晰。",
+  "semantic_review": {
+    "status": "exact-enough",
+    "identity_risk": "low",
+    "basis": "自建原创字母标；字母 M 为通用字形，未复制或近似任何既有品牌标识（无橙色方形、无斜角 MI 构图、无小米元素）",
+    "route": "semantic-svg",
+    "notes": "字标由 4 段矩形 + 5 个圆顶点以 nonzero 并集构成，等价于圆角端点、圆角连接的粗笔画；左右两色各自是互不重叠的实心区域，中轴处重叠 0.8px 以防接缝漏底。"
+  },
+  "source_analysis": {
+    "fidelity_target": "自建 M 字母标：粗圆角笔画、左右对称、中轴左白右青分色，跨尺寸识别稳定",
+    "identity_risk": "low",
+    "route": "semantic-svg",
+    "must_preserve": [
+      "五顶点 (268,746) (268,278) (512,638) (756,278) (756,746)，笔画半宽 75",
+      "包围盒 62.3% 宽 × 60.4% 高，几何居中，笔画等宽",
+      "分色线为 x=512 垂直中轴，白色止于 512.4、青色起于 511.6（0.8px 叠合防缝）",
+      "青色 #2ED3F0 仅占中轴右侧，左侧与底色对比由纯白承担"
+    ],
+    "must_not_add": [
+      "描边 stroke、发光、投影、高光、渐变叠加、内边框",
+      "电源/麦克风/遥控器等功能符号、文字、第三方品牌字形"
+    ],
+    "components": [
+      {
+        "id": "background",
+        "layer": "background",
+        "format": "svg",
+        "spec_constraints": [
+          "单个整幅 rect 承载对角线性渐变 #0A1C33 -> #1E4F79",
+          "仅用于本地预览，不导入 Icon Composer"
+        ]
+      },
+      {
+        "id": "m-white",
+        "layer": "m white",
+        "format": "svg",
+        "spec_constraints": [
+          "左竖段整矩形 + 左斜段截断矩形 + 谷底左半圆 + 两个左顶点圆",
+          "nonzero 并集，无 stroke、无 clipPath"
+        ]
+      },
+      {
+        "id": "m-cyan",
+        "layer": "m cyan",
+        "format": "svg",
+        "spec_constraints": [
+          "右斜段截断矩形 + 右竖段整矩形 + 谷底右半圆 + 两个右顶点圆",
+          "nonzero 并集，无 stroke、无 clipPath"
+        ]
+      }
+    ],
+    "acceptance_checks": [
+      "16/24/32/48px 仍读出 M，中轴无亮边/暗线/缺口",
+      "verify 报告 warnings 与 svg_material_warnings 为空"
+    ]
+  },
+  "fill": {
+    "linear-gradient": [
+      "#0A1C33",
+      "#1E4F79"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0,
+        "y": 0
+      },
+      "stop": {
+        "x": 1,
+        "y": 1
+      }
+    }
+  },
+  "layers": [
+    {
+      "name": "background",
+      "svg": "<defs><linearGradient id=\"miremoteBg\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#0A1C33\"/><stop offset=\"1\" stop-color=\"#1E4F79\"/></linearGradient></defs><rect width=\"1024\" height=\"1024\" fill=\"url(#miremoteBg)\"/>",
+      "composer": {
+        "include": false
+      }
+    },
+    {
+      "name": "m white",
+      "svg": "<path d=\"M 343 746 L 343 278 L 193 278 L 193 746 Z M 205.9 320.1 L 449.9 680.1 L 512.4 637.7 L 512.4 504.9 L 330.1 235.9 Z M 512.4 563 A 75 75 0 0 0 512.4 713 Z M 193 278 a 75 75 0 1 0 150 0 a 75 75 0 1 0 -150 0 Z M 193 746 a 75 75 0 1 0 150 0 a 75 75 0 1 0 -150 0 Z\" fill=\"#FFFFFF\" fill-rule=\"nonzero\"/>",
+      "composer": {
+        "format": "svg",
+        "reason": "平面字形前景应在 Icon Composer 中保持可编辑"
+      }
+    },
+    {
+      "name": "m cyan",
+      "svg": "<path d=\"M 574.1 680.1 L 818.1 320.1 L 693.9 235.9 L 511.6 504.9 L 511.6 637.7 Z M 681 278 L 681 746 L 831 746 L 831 278 Z M 511.6 713 A 75 75 0 0 0 511.6 563 Z M 681 278 a 75 75 0 1 0 150 0 a 75 75 0 1 0 -150 0 Z M 681 746 a 75 75 0 1 0 150 0 a 75 75 0 1 0 -150 0 Z\" fill=\"#2ED3F0\" fill-rule=\"nonzero\"/>",
+      "composer": {
+        "format": "svg",
+        "reason": "中轴右侧的强调色半幅，独立路径便于改色或整体转白"
+      }
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+{
+  "mode": "icon-spec-authoring",
+  "layout": "delivery",
+  "spec": "/Users/felix/Documents/Codex/2026-11-09/users-felix-vremoter/outputs/MiRemoteProject/MiRemote-icon/tmp/work/spec.json",
+  "work_spec": "tmp/work/spec.json",
+  "name": "MiRemote",
+  "canvas": 1024,
+  "target_platforms": [],
+  "deliverable_type": null,
+  "source_reference": "用户简报：原创品牌字母标（不要功能符号），简洁冷色、几何、小尺寸清晰",
+  "brief": "MiRemote 品牌图标：深冷蓝对角渐变底 + 粗圆角双色 M 字母标，左白右青沿垂直中轴分色，纯填充几何、无描边，24px 以上清晰。",
+  "renderer": "@resvg/resvg-js",
+  "generated_files": [
+    "miremote-icon.preview.svg",
+    "miremote-icon.preview.png",
+    "miremote-icon.svg",
+    "miremote-icon.png",
+    "layers/01-background.svg",
+    "layers/02-m-white.svg",
+    "layers/03-m-cyan.svg",
+    "tmp/README.md",
+    "tmp/reports/style-report.json",
+    "tmp/reports/package-verification.json",
+    "tmp/reports/reference-diff.png",
+    "tmp/reports/reference-overlay.png",
+    "tmp/reports/reference-side-by-side.png",
+    "tmp/reports/visual-review.json"
+  ],
+  "generated_directories": [
+    "tmp/reports",
+    "layers",
+    "tmp"
+  ],
+  "preview_svg": "miremote-icon.preview.svg",
+  "preview_png": "miremote-icon.preview.png",
+  "app_svg": "miremote-icon.svg",
+  "app_png": "miremote-icon.png",
+  "layers": [
+    "layers/01-background.svg",
+    "layers/02-m-white.svg",
+    "layers/03-m-cyan.svg"
+  ],
+  "apple_adapter": null,
+  "preview_background_layers": [
+    {
+      "layer": "background",
+      "source_layer": "layers/01-background.svg",
+      "role": "preview-only-simple-fill"
+    }
+  ],
+  "icon_composer_layer_decisions": [],
+  "background_mode": "spec",
+  "semantic_review": {
+    "status": "exact-enough",
+    "identity_risk": "low",
+    "basis": "自建原创字母标；字母 M 为通用字形，未复制或近似任何既有品牌标识（无橙色方形、无斜角 MI 构图、无小米元素）",
+    "route": "semantic-svg",
+    "notes": "字标由 4 段矩形 + 5 个圆顶点以 nonzero 并集构成，等价于圆角端点、圆角连接的粗笔画；左右两色各自是互不重叠的实心区域，中轴处重叠 0.8px 以防接缝漏底。"
+  },
+  "source_analysis": {
+    "fidelity_target": "自建 M 字母标：粗圆角笔画、左右对称、中轴左白右青分色，跨尺寸识别稳定",
+    "identity_risk": "low",
+    "route": "semantic-svg",
+    "must_preserve": [
+      "五顶点 (268,746) (268,278) (512,638) (756,278) (756,746)，笔画半宽 75",
+      "包围盒 62.3% 宽 × 60.4% 高，几何居中，笔画等宽",
+      "分色线为 x=512 垂直中轴，白色止于 512.4、青色起于 511.6（0.8px 叠合防缝）",
+      "青色 #2ED3F0 仅占中轴右侧，左侧与底色对比由纯白承担"
+    ],
+    "must_not_add": [
+      "描边 stroke、发光、投影、高光、渐变叠加、内边框",
+      "电源/麦克风/遥控器等功能符号、文字、第三方品牌字形"
+    ],
+    "components": [
+      {
+        "id": "background",
+        "layer": "background",
+        "format": "svg",
+        "spec_constraints": [
+          "单个整幅 rect 承载对角线性渐变 #0A1C33 -> #1E4F79",
+          "仅用于本地预览，不导入 Icon Composer"
+        ]
+      },
+      {
+        "id": "m-white",
+        "layer": "m white",
+        "format": "svg",
+        "spec_constraints": [
+          "左竖段整矩形 + 左斜段截断矩形 + 谷底左半圆 + 两个左顶点圆",
+          "nonzero 并集，无 stroke、无 clipPath"
+        ]
+      },
+      {
+        "id": "m-cyan",
+        "layer": "m cyan",
+        "format": "svg",
+        "spec_constraints": [
+          "右斜段截断矩形 + 右竖段整矩形 + 谷底右半圆 + 两个右顶点圆",
+          "nonzero 并集，无 stroke、无 clipPath"
+        ]
+      }
+    ],
+    "acceptance_checks": [
+      "16/24/32/48px 仍读出 M，中轴无亮边/暗线/缺口",
+      "verify 报告 warnings 与 svg_material_warnings 为空"
+    ]
+  },
+  "warnings": [],
+  "claims": [
+    "spec-driven reusable cross-platform icon source package",
+    "semantic source layers retained",
+    "rounded preview PNG rendered by @resvg/resvg-js",
+    "unrounded app/source canvas outputs retained separately from preview masking"
+  ]
+}
